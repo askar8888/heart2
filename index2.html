@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>кое-что важное 🤍</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  body{font-family:"SF Mono",Menlo,Consolas,monospace;color:#fff;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  #intro{min-height:100%;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;gap:14px;padding:24px;font-size:15px;line-height:1.6;animation:in .7s}
+  @keyframes in{from{opacity:0}}
+  #intro p{margin:0}
+  #intro .big{font-size:21px;text-align:center}
+  #intro button{min-height:48px}
+  .fall{position:fixed;top:-30px;pointer-events:none;animation:fall 7s linear forwards;opacity:.45}
+  @keyframes fall{to{transform:translateY(110vh) rotate(180deg)}}
+  .sys{color:#e0245e}
+  .ok{color:#3ddc84;font-weight:700}
+  button{background:#8b0020;color:#fff;border:1px solid #e0245e;border-radius:3px;padding:14px 26px;font:700 13px inherit;font-family:inherit;letter-spacing:.08em;cursor:pointer}
+  small{color:#777}
+  canvas{position:fixed;inset:0;display:none}
+</style>
+</head>
+<body>
+<div id="intro"></div>
+<canvas></canvas>
+
+<script>
+// Имя девушки: впиши между кавычками, например 'Аня'. Пусто = без имени.
+const NAME = 'Алина';
+
+const WORDS = ['Я тебя люблю','I love you','Te amo','Ti amo','Je t’aime','Ich liebe dich','Seni seviyorum','Eu te amo',
+  'Kocham cię','Я тебе кохаю','Σ’ αγαπώ','愛してる','사랑해','我爱你','Ik hou van jou','Jag älskar dig',
+  'Anh yêu em','Aku cinta kamu','ฉันรักเธอ','मैं तुमसे प्यार करता हूँ','Мин сине яратам'];
+
+if (window.Telegram && Telegram.WebApp) { Telegram.WebApp.ready(); Telegram.WebApp.expand(); }
+
+const cv = document.querySelector('canvas'), c = cv.getContext('2d');
+let items = [], start = 0, started = false;
+
+// контур сердца: параметрическая кривая с глубокой выемкой и острым низом
+const SHAPE = Array.from({length: 300}, (_, i) => {
+  const t = i / 300 * 2 * Math.PI;
+  return [16 * Math.sin(t) ** 3, 13*Math.cos(t) - 5*Math.cos(2*t) - 2*Math.cos(3*t) - Math.cos(4*t)];
+});
+function inside(x, y) {
+  let hit = false;
+  for (let i = 0, j = SHAPE.length - 1; i < SHAPE.length; j = i++) {
+    const [ax, ay] = SHAPE[i], [bx, by] = SHAPE[j];
+    if ((ay > y) !== (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax) hit = !hit;
+  }
+  return hit;
+}
+
+function build() {
+  const W = innerWidth, H = innerHeight, d = devicePixelRatio || 1;
+  cv.width = W * d; cv.height = H * d;
+  cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  c.setTransform(d, 0, 0, d, 0, 0);
+
+  const size = Math.min(W * 0.97, H * 0.85);
+  const k = size / 32;                       // пикселей в одной единице контура
+  const fs = Math.max(7, size / 50), step = fs * 1.35;
+  c.font = `700 ${fs}px Arial, sans-serif`;
+  items = [];
+  let n = 0;
+  for (let py = -14.5 * k + step / 2; py <= 14.5 * k; py += step) {
+    const y = -2.5 - py / k;
+    let px = -16 * k;
+    while (px < 16 * k) {
+      let placed = false;
+      // берём следующую фразу по кругу; если не влезает, пробуем другую
+      for (let s = 0; s < WORDS.length && !placed; s++) {
+        const text = WORDS[(n * 5 + s) % WORDS.length];
+        const w = c.measureText(text).width;
+        if ([0, .25, .5, .75, 1].every(q => inside((px + w * q) / k, y))) {
+          items.push({ text, x: W / 2 + px + w / 2, y: H / 2 + py, fs });
+          px += w + fs * 0.45; n++; placed = true;
+        }
+      }
+      if (!placed) px += fs * 0.2;
+    }
+  }
+  // случайный порядок появления
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.random() * (i + 1) | 0;
+    [items[i], items[j]] = [items[j], items[i]];
+  }
+}
+
+const APPEAR = 9000, HOLD = 3500, FADE = 1500;
+
+function draw(now) {
+  const t = (now - start) % (APPEAR + HOLD + FADE);
+  const W = innerWidth, H = innerHeight;
+  c.clearRect(0, 0, W, H);
+  const out = t > APPEAR + HOLD ? 1 - (t - APPEAR - HOLD) / FADE : 1;
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  items.forEach((it, i) => {
+    const age = t - (i / items.length) * (APPEAR - 600);
+    if (age < 0) return;
+    c.globalAlpha = Math.min(1, age / 500) * out;
+    c.fillStyle = age < 700 ? '#fff' : '#e0243f';
+    c.font = `700 ${it.fs}px Arial, sans-serif`;
+    c.fillText(it.text, it.x, it.y);
+  });
+  c.globalAlpha = 1;
+  if (NAME && t > APPEAR) {
+    c.globalAlpha = Math.min(1, (t - APPEAR) / 600) * out;
+    c.fillStyle = '#fff';
+    c.font = '700 26px Arial, sans-serif';
+    c.fillText(NAME + ' 🤍', W / 2, H - 60);
+    c.globalAlpha = 1;
+  }
+  requestAnimationFrame(draw);
+}
+
+const box = document.getElementById('intro');
+const P = (t, cls='') => `<p class="${cls}">${t}</p>`;
+// Показать экран: тексты и кнопки. Каждая кнопка: [надпись, что сделать]
+function screen(html, buttons = []) {
+  box.innerHTML = html;
+  box.style.animation = 'none'; box.offsetWidth; box.style.animation = '';
+  return buttons.map(([label, fn]) => {
+    const b = document.createElement('button');
+    b.textContent = label; b.onclick = fn; box.appendChild(b); return b;
+  });
+}
+
+function intro() {
+  screen(P('<span class="sys">[system] Initializing heart.PROTOCOL_v2.0...</span>') +
+    P('[status] <span class="ok">READY</span>') + P(`<i>&gt; Секретное сообщение для ${NAME}</i>`),
+    [['🔒 СЕКРЕТНОЕ СООБЩЕНИЕ', check]]);
+}
+function check() {
+  const no = () => screen(P('Доступ запрещён. Это только для самой красивой 🙂','big'), [['Ладно, это я', check]]);
+  screen(P(`Проверка личности. Ты точно ${NAME}?`,'big'), [['Да, это я', love], ['Нет', no]]);
+}
+function love() {
+  const [yes, no] = screen(P('Ты меня любишь?','big'), [['Да ❤️', pick], ['Нет', null]]);
+  let i = 0;
+  const lines = ['Точно нет?','Подумай ещё','Кнопка против','Не поймаешь','Ну пожалуйста'];
+  // кнопка «Нет» убегает, а «Да» растёт
+  no.onclick = () => {
+    if (i >= lines.length) { no.remove(); return; }
+    no.textContent = lines[i++];
+    no.style.transform = `translate(${(Math.random()-.5)*130}px, ${Math.random()*90}px)`;
+    yes.style.transform = `scale(${1 + i * .07})`;
+  };
+}
+function pick() {
+  const answer = t => () => screen(P(t,'big'), [['Дальше', () => reasons()]]);
+  screen(P('Что мне в тебе нравится больше всего?','big'), [
+    ['Улыбка', answer('Да, от неё у меня сразу поднимается настроение ☀️')],
+    ['Глаза', answer('Да, в них можно смотреть очень долго ✨')],
+    ['Характер', answer('Да, ты такая одна 🤍')],
+    ['Всё сразу', answer('Угадала. Выбрать что-то одно невозможно 💘')]]);
+}
+function reasons(n = 0) {
+  const list = ['С тобой даже обычный день становится лучше','Мне нравится, как ты смеёшься',
+    'Я жду твоих сообщений','Рядом с тобой можно быть собой','И это ещё не все причины'];
+  screen(P(`Причина ${n + 1} из ${list.length}`,'sys') + P(list[n],'big'),
+    [[n < list.length - 1 ? 'Ещё одна 🤍' : 'Дальше', () => n < list.length - 1 ? reasons(n + 1) : charge()]]);
+}
+function charge(n = 0) {
+  const [b] = screen(P('Заряди моё сердце: нажимай на него','big') + P(`${n * 10}%`,'big'),
+    [['❤️', () => n < 9 ? charge(n + 1) : final()]]);
+  b.style.cssText = `font-size:${50 + n * 9}px;background:none;border:0;animation:none`;
+  box.style.animation = 'none';
+}
+function final() {
+  screen(P('Сердце заряжено.','big') + P(`${NAME}, теперь смотри внимательно`,'big'), [['Открыть', heart]]);
+}
+function heart() {
+  if (started) return;
+  started = true;
+  box.style.display = 'none';
+  cv.style.display = 'block';
+  build();
+  start = performance.now();
+  requestAnimationFrame(draw);
+}
+// падающие сердечки на фоне
+setInterval(() => {
+  const e = document.createElement('span');
+  e.className = 'fall'; e.textContent = '🤍';
+  e.style.left = Math.random() * 100 + 'vw';
+  document.body.appendChild(e); setTimeout(() => e.remove(), 7000);
+}, 600);
+intro();
+addEventListener('resize', () => { if (started) build(); });
+</script>
+</body>
+</html>
